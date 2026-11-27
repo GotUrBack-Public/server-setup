@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hexagon Server Panel</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg: #0d1117;
+      --bg-secondary: #161b22;
+      --bg-tertiary: #21262d;
+      --border: #30363d;
+      --text: #e6edf3;
+      --text-muted: #8b949e;
+      --accent: #58a6ff;
+      --accent-hover: #79b8ff;
+      --success: #3fb950;
+      --warning: #d29922;
+      --danger: #f85149;
+      --purple: #a371f7;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+    .app { display: grid; grid-template-rows: auto 1fr; min-height: 100vh; }
+    
+    /* Header */
+    header {
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .header-left { display: flex; align-items: center; gap: 16px; }
+    .logo {
+      display: flex; align-items: center; gap: 10px;
+      font-size: 1.25rem; font-weight: 600; color: var(--accent);
+    }
+    .logo svg { width: 28px; height: 28px; }
+    .server-status {
+      display: flex; align-items: center; gap: 8px;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border);
+    }
+    .status-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--text-muted);
+    }
+    .status-dot.online { background: var(--success); box-shadow: 0 0 8px var(--success); }
+    .status-dot.restarting { background: var(--warning); box-shadow: 0 0 8px var(--warning); animation: pulse 1s infinite; }
+    .status-dot.offline { background: var(--danger); box-shadow: 0 0 8px var(--danger); }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    
+    .header-right { display: flex; align-items: center; gap: 12px; }
+    .ip-display {
+      font-family: 'Monospace', monospace;
+      font-size: 0.8rem;
+      background: var(--bg-tertiary);
+      padding: 4px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+    }
+    .btn {
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-secondary {
+      background: var(--bg-tertiary);
+      color: var(--text);
+      border-color: var(--border);
+    }
+    .btn-secondary:hover { background: var(--border); }
+    .btn-danger {
+      background: transparent;
+      color: var(--danger);
+      border-color: var(--danger);
+    }
+    .btn-danger:hover { background: rgba(248, 81, 73, 0.1); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    
+    /* Main Content */
+    main { padding: 24px; display: grid; gap: 24px; }
+    .grid { display: grid; gap: 24px; }
+    .grid-2 { grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); }
+    .grid-1 { grid-template-columns: 1fr; }
+    
+    /* Cards */
+    .card {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .card-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .card-title { font-size: 1rem; font-weight: 600; }
+    .card-content { padding: 20px; }
+    
+    /* Server Info */
+    .info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+    .info-item {
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+    }
+    .info-label { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+    .info-value { font-family: 'Monospace', monospace; font-size: 0.9rem; word-break: break-all; }
+    .info-value.ip { color: var(--accent); }
+    
+    /* Scripts Table */
+    .scripts-toolbar { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+    .search-box {
+      flex: 1; min-width: 200px;
+      position: relative;
+    }
+    .search-box input {
+      width: 100%; padding: 10px 12px 10px 36px;
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 0.875rem;
+    }
+    .search-box input:focus { outline: none; border-color: var(--accent); }
+    .search-box svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-muted); width: 16px; height: 16px; }
+    
+    .table-wrapper { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    th, td { padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { font-weight: 600; color: var(--text-muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.5px; background: var(--bg-tertiary); position: sticky; top: 0; }
+    tr:hover td { background: var(--bg-tertiary); }
+    .script-name { font-family: 'Monospace', monospace; font-size: 0.85rem; }
+    .script-status { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 500; }
+    .script-status.running { background: rgba(63, 185, 80, 0.15); color: var(--success); border: 1px solid rgba(63, 185, 80, 0.3); }
+    .script-status.stopped { background: rgba(139, 148, 158, 0.15); color: var(--text-muted); border: 1px solid rgba(139, 148, 158, 0.3); }
+    .script-status.starting { background: rgba(210, 153, 34, 0.15); color: var(--warning); border: 1px solid rgba(210, 153, 34, 0.3); }
+    .script-status.error { background: rgba(248, 81, 73, 0.15); color: var(--danger); border: 1px solid rgba(248, 81, 73, 0.3); }
+    .status-dot-small { width: 6px; height: 6px; border-radius: 50%; }
+    .script-status.running .status-dot-small { background: var(--success); }
+    .script-status.stopped .status-dot-small { background: var(--text-muted); }
+    .script-status.starting .status-dot-small { background: var(--warning); }
+    .script-status.error .status-dot-small { background: var(--danger); }
+    
+    .action-btn { padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text); cursor: pointer; font-size: 0.75rem; display: inline-flex; align-items: center; gap: 4px; transition: all 0.15s; }
+    .action-btn:hover { background: var(--border); }
+    .action-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .action-btn.primary:hover { background: var(--accent-hover); }
+    .action-btn.danger { color: var(--danger); border-color: var(--danger); }
+    .action-btn.danger:hover { background: rgba(248, 81, 73, 0.1); }
+    .action-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    
+    .pid { font-family: 'Monospace', monospace; font-size: 0.8rem; color: var(--text-muted); }
+    .uptime { font-family: 'Monospace', monospace; font-size: 0.8rem; color: var(--text-muted); }
+    .restart-count { font-family: 'Monospace', monospace; font-size: 0.8rem; color: var(--warning); }
+    
+    /* Upload Area */
+    .upload-area {
+      border: 2px dashed var(--border);
+      border-radius: 8px;
+      padding: 32px;
+      text-align: center;
+      transition: all 0.2s;
+      cursor: pointer;
+    }
+    .upload-area:hover, .upload-area.drag-over {
+      border-color: var(--accent);
+      background: rgba(88, 166, 255, 0.05);
+    }
+    .upload-area svg { width: 48px; height: 48px; color: var(--text-muted); margin-bottom: 16px; }
+    .upload-area p { color: var(--text-muted); margin-bottom: 8px; }
+    .upload-area .hint { font-size: 0.8rem; color: var(--text-muted); }
+    
+    /* Logs Modal */
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.8);
+      display: none; align-items: center; justify-content: center;
+      z-index: 1000; padding: 20px;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      width: 100%; max-width: 900px; max-height: 80vh;
+      display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+    .modal-header { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+    .modal-title { font-weight: 600; }
+    .modal-close { background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 8px; }
+    .modal-close:hover { color: var(--text); }
+    .modal-body { flex: 1; overflow: auto; padding: 20px; }
+    .log-content {
+      font-family: 'Monospace', monospace;
+      font-size: 0.8rem;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--text);
+    }
+    .log-line.stdout { color: var(--text); }
+    .log-line.stderr { color: var(--danger); }
+    .log-line.system { color: var(--accent); }
+    
+    /* Network Status */
+    .network-indicator {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      font-weight: 500;
+    }
+    .network-indicator.online { background: rgba(63, 185, 80, 0.15); color: var(--success); border: 1px solid rgba(63, 185, 80, 0.3); }
+    .network-indicator.offline { background: rgba(248, 81, 73, 0.15); color: var(--danger); border: 1px solid rgba(248, 81, 73, 0.3); }
+    
+    /* Empty State */
+    .empty-state { text-align: center; padding: 48px 20px; color: var(--text-muted); }
+    .empty-state svg { width: 64px; height: 64px; margin-bottom: 16px; opacity: 0.5; }
+    .empty-state h3 { margin-bottom: 8px; color: var(--text); }
+    
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+    
+    @media (max-width: 768px) {
+      main { padding: 16px; }
+      header { padding: 12px 16px; }
+      .grid-2 { grid-template-columns: 1fr; }
+      .scripts-toolbar { flex-direction: column; }
+      .search-box { min-width: 0; }
+      table { font-size: 0.8rem; }
+      th, td { padding: 10px 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="header-left">
+        <div class="logo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"></polygon>
+            <polyline points="12 2 12 22"></polyline>
+            <polyline points="2 8.5 12 14 22 8.5"></polyline>
+          </svg>
+          Hexagon Server
+        </div>
+        <div class="server-status">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText">Starting...</span>
+        </div>
+      </div>
+      <div class="header-right">
+        <div class="ip-display" id="publicIp">Detecting...</div>
+        <div class="ip-display" id="localIp">Detecting...</div>
+        <span class="network-indicator" id="networkIndicator">
+          <span class="status-dot-small" id="networkDot"></span>
+          <span id="networkText">Checking...</span>
+        </span>
+        <button class="btn btn-primary" id="restartServerBtn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+          </svg>
+          Restart Server
+        </button>
+      </div>
+    </header>
+    
+    <main>
+      <div class="grid grid-2">
+        <!-- Server Info Card -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Server Information</h2>
+          </div>
+          <div class="card-content">
+            <div class="info-grid">
+              <div class="info-item">
+                <div class="info-label">Status</div>
+                <div class="info-value" id="serverStatus">Running</div>
+              </div>
+              <div class="info-item">
+                <div class="info-label">Uptime</div>
+                <div class="info-value" id="uptime">0s</div>
+              </div>
+              <div class="info-item">
+                <div class="info-label">Public IP</div>
+                <div class="info-value ip" id="publicIpDetail">Detecting...</div>
+              </div>
+              <div class="info-item">
+                <div class="info-label">Local IP</div>
+                <div class="info-value ip" id="localIpDetail">Detecting...</div>
+              </div>
+              <div class="info-item">
+                <div class="info-label">Port</div>
+                <div class="info-value">3000</div>
+              </div>
+              <div class="info-item">
+                <div class="info-label">Restarts</div>
+                <div class="info-value" id="restartCount">0</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <!-- Network Status Card -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Network Monitor</h2>
+          </div>
+          <div class="card-content">
+            <div class="info-grid">
+              <div class="info-item">
+                <div class="info-label">Connection</div>
+                <div class="info-value" id="networkStatus">Online</div>
+              </div>
+              <div class="info-item">
+                <div class="info-label">Last Check</div>
+                <div class="info-value" id="lastCheck">Just now</div>
+              </div>
+              <div class="info-item">
+                <div class="info-label">Reconnect Attempts</div>
+                <div class="info-value" id="reconnectAttempts">0</div>
+              </div>
+              <div class="info-item">
+                <div class="info-label">Auto-Reconnect</div>
+                <div class="info-value">Enabled</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Scripts Management Card -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Managed Scripts</h2>
+          <div class="scripts-toolbar">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input type="text" id="scriptSearch" placeholder="Search scripts...">
+            </div>
+            <label class="btn btn-primary" for="scriptUpload">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <polyline points="19 12 12 19 5 12"></polyline>
+              </svg>
+              Add Script
+            </label>
+            <input type="file" id="scriptUpload" accept=".js,.ts,.py,.sh" style="display: none;" multiple>
+          </div>
+        </div>
+        <div class="card-content">
+          <div class="table-wrapper" id="scriptsTableWrapper">
+            <table id="scriptsTable">
+              <thead>
+                <tr>
+                  <th>Script</th>
+                  <th>Status</th>
+                  <th>PID</th>
+                  <th>Uptime</th>
+                  <th>Restarts</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="scriptsBody"></tbody>
+            </table>
+          </div>
+          <div class="empty-state" id="emptyState" style="display: none;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="16" y1="13" x2="8" y2="13"></line>
+              <line x1="16" y1="17" x2="8" y2="17"></line>
+              <polyline points="10 9 9 9 8 9"></polyline>
+            </svg>
+            <h3>No scripts yet</h3>
+            <p>Drop .js, .ts, .py, or .sh files to get started</p>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+  
+  <!-- Logs Modal -->
+  <div class="modal-overlay" id="logsModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title">Logs: <span id="logScriptName"></span></h3>
+        <button class="modal-close" id="closeLogsModal">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <pre class="log-content" id="logContent"></pre>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // State
+    let ws = null;
+    let scripts = new Map();
+    let reconnectAttempts = 0;
+    const maxReconnectAttempts = 10;
+    const baseReconnectDelay = 1000;
+    
+    // DOM Elements
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const publicIpEl = document.getElementById('publicIp');
+    const localIpEl = document.getElementById('localIp');
+    const publicIpDetail = document.getElementById('publicIpDetail');
+    const localIpDetail = document.getElementById('localIpDetail');
+    const uptimeEl = document.getElementById('uptime');
+    const restartCountEl = document.getElementById('restartCount');
+    const networkDot = document.getElementById('networkDot');
+    const networkText = document.getElementById('networkText');
+    const networkStatus = document.getElementById('networkStatus');
+    const lastCheck = document.getElementById('lastCheck');
+    const reconnectAttemptsEl = document.getElementById('reconnectAttempts');
+    const networkIndicator = document.getElementById('networkIndicator');
+    const scriptsBody = document.getElementById('scriptsBody');
+    const emptyState = document.getElementById('emptyState');
+    const scriptsTableWrapper = document.getElementById('scriptsTableWrapper');
+    const scriptSearch = document.getElementById('scriptSearch');
+    const scriptUpload = document.getElementById('scriptUpload');
+    const logsModal = document.getElementById('logsModal');
+    const logScriptName = document.getElementById('logScriptName');
+    const logContent = document.getElementById('logContent');
+    const closeLogsModal = document.getElementById('closeLogsModal');
+    const restartServerBtn = document.getElementById('restartServerBtn');
+    
+    // Auth credentials
+    const AUTH_HEADER = 'Basic ' + btoa('hexagon@root:3110');
+    
+    // Format uptime
+    function formatUptime(ms) {
+      if (!ms) return '—';
+      const seconds = Math.floor(ms / 1000);
+      const days = Math.floor(seconds / 86400);
+      const hours = Math.floor((seconds % 86400) / 3600);
+      const minutes = Math.floor((seconds % 3600) / 60);
+      const secs = seconds % 60;
+      if (days > 0) return `${days}d ${hours}h ${minutes}m`;
+      if (hours > 0) return `${hours}h ${minutes}m ${secs}s`;
+      if (minutes > 0) return `${minutes}m ${secs}s`;
+      return `${secs}s`;
+    }
+    
+    function formatTime(timestamp) {
+      if (!timestamp) return '—';
+      return new Date(timestamp).toLocaleString();
+    }
+    
+    // WebSocket Connection
+    function connect() {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${protocol}//${window.location.host}`, {
+        headers: { Authorization: AUTH_HEADER }
+      });
+      
+      ws.onopen = () => {
+        console.log('WebSocket connected');
+        reconnectAttempts = 0;
+      };
+      
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          handleMessage(data);
+        } catch (e) {
+          console.error('Message parse error:', e);
+        }
+      };
+      
+      ws.onclose = () => {
+        console.log('WebSocket disconnected');
+        scheduleReconnect();
+      };
+      
+      ws.onerror = (err) => {
+        console.error('WebSocket error:', err);
+      };
+    }
+    
+    function scheduleReconnect() {
+      if (reconnectAttempts >= maxReconnectAttempts) {
+        console.log('Max reconnect attempts reached');
+        return;
+      }
+      const delay = Math.min(baseReconnectDelay * Math.pow(2, reconnectAttempts), 30000);
+      reconnectAttempts++;
+      setTimeout(connect, delay);
+    }
+    
+    function handleMessage(data) {
+      switch (data.type) {
+        case 'initial_state':
+          updateServer(data.server);
+          updateNetwork(data.network);
+          data.scripts.forEach(s => updateScript(s));
+          break;
+        case 'state_update':
+          updateServer(data.server);
+          updateNetwork(data.network);
+          data.scripts.forEach(s => updateScript(s));
+          break;
+      }
+    }
+    
+    function updateServer(server) {
+      stateDot.className = 'status-dot ' + (server.status || 'offline');
+      statusText.textContent = server.status || 'Unknown';
+      publicIpEl.textContent = server.publicIp || 'Detecting...';
+      localIpEl.textContent = server.localIp || 'Detecting...';
+      publicIpDetail.textContent = server.publicIp || 'Detecting...';
+      localIpDetail.textContent = server.localIp || 'Detecting...';
+      uptimeEl.textContent = formatUptime(Date.now() - (server.startTime || Date.now()));
+      restartCountEl.textContent = server.restarts || 0;
+    }
+    
+    function updateNetwork(network) {
+      const online = network.online;
+      networkIndicator.className = 'network-indicator ' + (online ? 'online' : 'offline');
+      networkDot.className = 'status-dot-small ' + (online ? '' : 'offline');
+      networkText.textContent = online ? 'Online' : 'Offline';
+      networkStatus.textContent = online ? 'Connected' : 'Disconnected';
+      lastCheck.textContent = formatTime(network.lastCheck);
+      reconnectAttemptsEl.textContent = network.reconnectAttempts || 0;
+    }
+    
+    function updateScript(script) {
+      scripts.set(script.id, script);
+      renderScripts();
+    }
+    
+    function renderScripts() {
+      const search = scriptSearch.value.toLowerCase();
+      const filtered = Array.from(scripts.values()).filter(s => 
+        s.name.toLowerCase().includes(search)
+      );
+      
+      if (filtered.length === 0) {
+        scriptsTableWrapper.style.display = 'none';
+        emptyState.style.display = 'block';
+        return;
+      }
+      
+      scriptsTableWrapper.style.display = 'block';
+      emptyState.style.display = 'none';
+      
+      scriptsBody.innerHTML = filtered.map(script => {
+        const uptime = script.startTime ? Date.now() - script.startTime : 0;
+        const statusClass = script.status || 'stopped';
+        return `
+          <tr data-id="${script.id}">
+            <td><span class="script-name">${escapeHtml(script.name)}</span></td>
+            <td>
+              <span class="script-status ${statusClass}">
+                <span class="status-dot-small"></span>
+                ${script.status || 'stopped'}
+              </span>
+            </td>
+            <td><span class="pid">${script.pid || '—'}</span></td>
+            <td><span class="uptime">${formatUptime(uptime)}</span></td>
+            <td><span class="restart-count">${script.restarts || 0}</span></td>
+            <td>
+              <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                ${script.status === 'running' ? `
+                  <button class="action-btn" onclick="stopScript('${script.id}')">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="4" width="12" height="16" rx="2"></rect></svg>
+                    Stop
+                  </button>
+                ` : `
+                  <button class="action-btn primary" onclick="startScript('${script.id}')">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                    Start
+                  </button>
+                `}
+                <button class="action-btn" onclick="restartScript('${script.id}')">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                  Restart
+                </button>
+                <button class="action-btn" onclick="viewLogs('${script.id}')">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+                  Logs
+                </button>
+                <button class="action-btn danger" onclick="deleteScript('${script.id}')">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                  Delete
+                </button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+    
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+    
+    // Script Actions
+    async function apiCall(endpoint, method = 'GET', body = null) {
+      const options = {
+        method,
+        headers: {
+          'Authorization': AUTH_HEADER,
+          'Content-Type': 'application/json'
+        }
+      };
+      if (body) options.body = JSON.stringify(body);
+      
+      const res = await fetch(endpoint, options);
+      return res.json();
+    }
+    
+    async function startScript(id) {
+      await apiCall(`/api/scripts/${id}/start`, 'POST');
+    }
+    
+    async function stopScript(id) {
+      await apiCall(`/api/scripts/${id}/stop`, 'POST');
+    }
+    
+    async function restartScript(id) {
+      await apiCall(`/api/scripts/${id}/restart`, 'POST');
+    }
+    
+    async function deleteScript(id) {
+      if (!confirm('Delete this script permanently?')) return;
+      await apiCall(`/api/scripts/${id}`, 'DELETE');
+      scripts.delete(id);
+      renderScripts();
+    }
+    
+    async function viewLogs(id) {
+      const script = scripts.get(id);
+      if (!script) return;
+      
+      logScriptName.textContent = script.name;
+      logContent.textContent = 'Loading...';
+      logsModal.classList.add('open');
+      
+      try {
+        const res = await fetch(`/api/logs/${encodeURIComponent(script.name)}`, {
+          headers: { 'Authorization': AUTH_HEADER }
+        });
+        const text = await res.text();
+        logContent.textContent = text || 'No logs yet';
+        logContent.scrollTop = logContent.scrollHeight;
+      } catch (e) {
+        logContent.textContent = 'Error loading logs: ' + e.message;
+      }
+    }
+    
+    // Upload handling
+    scriptUpload.addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files);
+      for (const file of files) {
+        await uploadScript(file);
+      }
+      scriptUpload.value = '';
+    });
+    
+    // Drag and drop
+    const tableWrapper = document.getElementById('scriptsTableWrapper');
+    ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+      tableWrapper.addEventListener(eventName, preventDefaults, false);
+    });
+    
+    function preventDefaults(e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    
+    ['dragenter', 'dragover'].forEach(eventName => {
+      tableWrapper.addEventListener(eventName, () => tableWrapper.classList.add('drag-over'), false);
+    });
+    
+    ['dragleave', 'drop'].forEach(eventName => {
+      tableWrapper.addEventListener(eventName, () => tableWrapper.classList.remove('drag-over'), false);
+    });
+    
+    tableWrapper.addEventListener('drop', (e) => {
+      const files = Array.from(e.dataTransfer.files).filter(f => 
+        ['.js', '.ts', '.py', '.sh'].some(ext => f.name.endsWith(ext))
+      );
+      files.forEach(uploadScript);
+    });
+    
+    async function uploadScript(file) {
+      const formData = new FormData();
+      formData.append('file', file);
+      
+      try {
+        const res = await fetch('/api/scripts/upload', {
+          method: 'POST',
+          headers: { 'Authorization': AUTH_HEADER, 'X-Filename': file.name },
+          body: file
+        });
+        const result = await res.json();
+        if (result.success) {
+          console.log('Script uploaded:', result.name);
+        } else {
+          alert('Upload failed: ' + result.error);
+        }
+      } catch (e) {
+        alert('Upload error: ' + e.message);
+      }
+    }
+    
+    // Modal close
+    closeLogsModal.addEventListener('click', () => logsModal.classList.remove('open'));
+    logsModal.addEventListener('click', (e) => {
+      if (e.target === logsModal) logsModal.classList.remove('open');
+    });
+    
+    // Restart server
+    restartServerBtn.addEventListener('click', async () => {
+      if (!confirm('Restart the entire server?')) return;
+      restartServerBtn.disabled = true;
+      restartServerBtn.innerHTML = '<span style="width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin 1s linear infinite"></span> Restarting...';
+      try {
+        await apiCall('/api/server/restart', 'POST');
+      } catch (e) {
+        alert('Restart failed: ' + e.message);
+      } finally {
+        setTimeout(() => {
+          restartServerBtn.disabled = false;
+          restartServerBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg> Restart Server';
+        }, 5000);
+      }
+    });
+    
+    // Search
+    scriptSearch.addEventListener('input', renderScripts);
+    
+    // Initialize
+    connect();
+    
+    // Periodic uptime update
+    setInterval(() => {
+      const serverStart = scripts.size > 0 ? Date.now() : Date.now(); // fallback
+      uptimeEl.textContent = formatUptime(Date.now() - serverStart);
+    }, 1000);
+  </script>
+  <style>
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</body>
+</html>

@@ -1,0 +1,28 @@
+{
+  "name": "hexagon-server",
+  "version": "1.0.0",
+  "description": "Persistent server with web panel for script management",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "install:service": "sudo bash scripts/install-service.sh",
+    "uninstall:service": "sudo bash scripts/uninstall-service.sh",
+    "setup": "bash scripts/setup.sh"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "ws": "^8.14.2",
+    "bcryptjs": "^2.4.3",
+    "uuid": "^9.0.1",
+    "node-cron": "^3.0.3",
+    "public-ip": "^6.0.1",
+    "systeminformation": "^5.21.7"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
