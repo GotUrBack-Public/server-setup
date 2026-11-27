@@ -19,6 +19,7 @@
       --warning: #d29922;
       --danger: #f85149;
       --purple: #a371f7;
+      --tunnel: #f78166;
     }
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
@@ -66,7 +67,7 @@
     .status-dot.offline { background: var(--danger); box-shadow: 0 0 8px var(--danger); }
     @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
     
-    .header-right { display: flex; align-items: center; gap: 12px; }
+    .header-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
     .ip-display {
       font-family: 'Monospace', monospace;
       font-size: 0.8rem;
@@ -76,6 +77,21 @@
       border: 1px solid var(--border);
       color: var(--text-muted);
     }
+    .tunnel-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-size: 0.75rem;
+      font-weight: 500;
+      background: rgba(247, 129, 102, 0.15);
+      color: var(--tunnel);
+      border: 1px solid rgba(247, 129, 102, 0.3);
+    }
+    .tunnel-badge.connected { background: rgba(63, 185, 80, 0.15); color: var(--success); border-color: rgba(63, 185, 80, 0.3); }
+    .tunnel-badge.starting { background: rgba(210, 153, 34, 0.15); color: var(--warning); border-color: rgba(210, 153, 34, 0.3); }
+    .tunnel-badge.error { background: rgba(248, 81, 73, 0.15); color: var(--danger); border-color: rgba(248, 81, 73, 0.3); }
+    .tunnel-badge.disabled { background: rgba(139, 148, 158, 0.15); color: var(--text-muted); border-color: rgba(139, 148, 158, 0.3); }
+    
     .btn {
       padding: 8px 16px;
       border-radius: 6px;
@@ -88,28 +104,18 @@
       align-items: center;
       gap: 6px;
     }
-    .btn-primary {
-      background: var(--accent);
-      color: #fff;
-    }
+    .btn-primary { background: var(--accent); color: #fff; }
     .btn-primary:hover { background: var(--accent-hover); }
-    .btn-secondary {
-      background: var(--bg-tertiary);
-      color: var(--text);
-      border-color: var(--border);
-    }
+    .btn-secondary { background: var(--bg-tertiary); color: var(--text); border-color: var(--border); }
     .btn-secondary:hover { background: var(--border); }
-    .btn-danger {
-      background: transparent;
-      color: var(--danger);
-      border-color: var(--danger);
-    }
+    .btn-danger { background: transparent; color: var(--danger); border-color: var(--danger); }
     .btn-danger:hover { background: rgba(248, 81, 73, 0.1); }
     .btn:disabled { opacity: 0.5; cursor: not-allowed; }
     
     /* Main Content */
     main { padding: 24px; display: grid; gap: 24px; }
     .grid { display: grid; gap: 24px; }
+    .grid-3 { grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)); }
     .grid-2 { grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); }
     .grid-1 { grid-template-columns: 1fr; }
     
@@ -126,6 +132,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
     }
     .card-title { font-size: 1rem; font-weight: 600; }
     .card-content { padding: 20px; }
@@ -141,6 +149,26 @@
     .info-label { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
     .info-value { font-family: 'Monospace', monospace; font-size: 0.9rem; word-break: break-all; }
     .info-value.ip { color: var(--accent); }
+    .info-value.url { color: var(--tunnel); }
+    
+    /* Tunnel Card */
+    .tunnel-url-display {
+      display: flex; align-items: center; gap: 12px;
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .tunnel-url {
+      flex: 1; min-width: 200px;
+      font-family: 'Monospace', monospace;
+      font-size: 0.9rem;
+      color: var(--tunnel);
+      word-break: break-all;
+    }
+    .tunnel-actions { display: flex; gap: 8px; flex-wrap: wrap; }
     
     /* Scripts Table */
     .scripts-toolbar { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
@@ -262,11 +290,13 @@
     @media (max-width: 768px) {
       main { padding: 16px; }
       header { padding: 12px 16px; }
-      .grid-2 { grid-template-columns: 1fr; }
+      .grid-3, .grid-2 { grid-template-columns: 1fr; }
       .scripts-toolbar { flex-direction: column; }
       .search-box { min-width: 0; }
       table { font-size: 0.8rem; }
       th, td { padding: 10px 12px; }
+      .header-right { justify-content: flex-start; width: 100%; order: 3; }
+      .header-left { width: 100%; order: 1; }
     }
   </style>
 </head>
@@ -294,6 +324,12 @@
           <span class="status-dot-small" id="networkDot"></span>
           <span id="networkText">Checking...</span>
         </span>
+        <span class="tunnel-badge" id="tunnelBadge">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+          <span id="tunnelBadgeText">Tunnel: Stopped</span>
+        </span>
         <button class="btn btn-primary" id="restartServerBtn">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="23 4 23 10 17 10"></polyline>
@@ -305,7 +341,7 @@
     </header>
     
     <main>
-      <div class="grid grid-2">
+      <div class="grid grid-3">
         <!-- Server Info Card -->
         <div class="card">
           <div class="card-header">
@@ -364,6 +400,67 @@
                 <div class="info-label">Auto-Reconnect</div>
                 <div class="info-value">Enabled</div>
               </div>
+            </div>
+          </div>
+        </div>
+        
+        <!-- Tunnel Card -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Public Tunnel</h2>
+          </div>
+          <div class="card-content">
+            <div class="tunnel-url-display" id="tunnelUrlDisplay" style="display: none;">
+              <span class="tunnel-url" id="tunnelUrl">No tunnel active</span>
+              <div class="tunnel-actions">
+                <button class="btn btn-primary" id="copyTunnelBtn">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                  Copy URL
+                </button>
+                <button class="btn btn-secondary" id="openTunnelBtn" target="_blank">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                    <polyline points="15 3 21 3 21 9"></polyline>
+                    <line x1="10" y1="14" x2="21" y2="3"></line>
+                  </svg>
+                  Open
+                </button>
+              </div>
+            </div>
+            <div class="info-grid" id="tunnelConfigDisplay">
+              <div class="info-item">
+                <div class="info-label">Provider</div>
+                <div class="info-value" id="tunnelProvider">Cloudflare</div>
+              </div>
+              <div class="info-item">
+                <div class="info-label">Status</div>
+                <div class="info-value" id="tunnelStatus">Stopped</div>
+              </div>
+              <div class="info-item">
+                <div class="info-label">Auto-Start</div>
+                <div class="info-value" id="tunnelAutoStart">Enabled</div>
+              </div>
+              <div class="info-item">
+                <div class="info-label">Subdomain</div>
+                <div class="info-value" id="tunnelSubdomain">Auto</div>
+              </div>
+            </div>
+            <div class="tunnel-actions" style="margin-top: 16px;">
+              <button class="btn btn-primary" id="startTunnelBtn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                </svg>
+                Start Tunnel
+              </button>
+              <button class="btn btn-secondary" id="stopTunnelBtn" disabled>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="6" y="4" width="12" height="16" rx="2"></rect>
+                </svg>
+                Stop Tunnel
+              </button>
             </div>
           </div>
         </div>
@@ -475,6 +572,21 @@
     const closeLogsModal = document.getElementById('closeLogsModal');
     const restartServerBtn = document.getElementById('restartServerBtn');
     
+    // Tunnel elements
+    const tunnelBadge = document.getElementById('tunnelBadge');
+    const tunnelBadgeText = document.getElementById('tunnelBadgeText');
+    const tunnelUrlDisplay = document.getElementById('tunnelUrlDisplay');
+    const tunnelUrl = document.getElementById('tunnelUrl');
+    const tunnelConfigDisplay = document.getElementById('tunnelConfigDisplay');
+    const tunnelProvider = document.getElementById('tunnelProvider');
+    const tunnelStatus = document.getElementById('tunnelStatus');
+    const tunnelAutoStart = document.getElementById('tunnelAutoStart');
+    const tunnelSubdomain = document.getElementById('tunnelSubdomain');
+    const startTunnelBtn = document.getElementById('startTunnelBtn');
+    const stopTunnelBtn = document.getElementById('stopTunnelBtn');
+    const copyTunnelBtn = document.getElementById('copyTunnelBtn');
+    const openTunnelBtn = document.getElementById('openTunnelBtn');
+    
     // Auth credentials
     const AUTH_HEADER = 'Basic ' + btoa('hexagon@root:3110');
     
@@ -543,18 +655,20 @@
         case 'initial_state':
           updateServer(data.server);
           updateNetwork(data.network);
+          updateTunnel(data.tunnel);
           data.scripts.forEach(s => updateScript(s));
           break;
         case 'state_update':
           updateServer(data.server);
           updateNetwork(data.network);
+          updateTunnel(data.tunnel);
           data.scripts.forEach(s => updateScript(s));
           break;
       }
     }
     
     function updateServer(server) {
-      stateDot.className = 'status-dot ' + (server.status || 'offline');
+      statusDot.className = 'status-dot ' + (server.status || 'offline');
       statusText.textContent = server.status || 'Unknown';
       publicIpEl.textContent = server.publicIp || 'Detecting...';
       localIpEl.textContent = server.localIp || 'Detecting...';
@@ -572,6 +686,57 @@
       networkStatus.textContent = online ? 'Connected' : 'Disconnected';
       lastCheck.textContent = formatTime(network.lastCheck);
       reconnectAttemptsEl.textContent = network.reconnectAttempts || 0;
+    }
+    
+    function updateTunnel(tunnel) {
+      if (!tunnel) return;
+      
+      const status = tunnel.status || 'stopped';
+      const provider = tunnel.provider || 'cloudflare';
+      const url = tunnel.url;
+      const enabled = tunnel.enabled !== false;
+      
+      // Update badge
+      tunnelBadge.className = 'tunnel-badge ' + status;
+      const statusLabels = {
+        'connected': 'Connected',
+        'starting': 'Starting...',
+        'stopped': 'Stopped',
+        'error': 'Error',
+        'disabled': 'Disabled'
+      };
+      tunnelBadgeText.textContent = `Tunnel: ${statusLabels[status] || status}`;
+      
+      // Update config display
+      tunnelProvider.textContent = provider.charAt(0).toUpperCase() + provider.slice(1);
+      tunnelStatus.textContent = statusLabels[status] || status;
+      tunnelAutoStart.textContent = enabled ? 'Enabled' : 'Disabled';
+      tunnelSubdomain.textContent = tunnel.subdomain || 'Auto';
+      
+      // Update URL display
+      if (url && status === 'connected') {
+        tunnelUrlDisplay.style.display = 'flex';
+        tunnelUrl.textContent = url;
+        openTunnelBtn.onclick = () => window.open(url, '_blank');
+        copyTunnelBtn.onclick = () => {
+          navigator.clipboard.writeText(url);
+          copyTunnelBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg> Copied!';
+          setTimeout(() => {
+            copyTunnelBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg> Copy URL';
+          }, 2000);
+        };
+      } else {
+        tunnelUrlDisplay.style.display = 'none';
+      }
+      
+      // Update buttons
+      if (status === 'connected' || status === 'starting') {
+        startTunnelBtn.disabled = true;
+        stopTunnelBtn.disabled = false;
+      } else {
+        startTunnelBtn.disabled = false;
+        stopTunnelBtn.disabled = true;
+      }
     }
     
     function updateScript(script) {
@@ -701,6 +866,36 @@
       }
     }
     
+    // Tunnel Actions
+    async function startTunnel() {
+      startTunnelBtn.disabled = true;
+      startTunnelBtn.innerHTML = '<span style="width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin 1s linear infinite"></span> Starting...';
+      try {
+        await apiCall('/api/tunnel/start', 'POST');
+      } catch (e) {
+        alert('Failed to start tunnel: ' + e.message);
+      } finally {
+        startTunnelBtn.disabled = false;
+        startTunnelBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg> Start Tunnel';
+      }
+    }
+    
+    async function stopTunnel() {
+      stopTunnelBtn.disabled = true;
+      stopTunnelBtn.innerHTML = '<span style="width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin 1s linear infinite"></span> Stopping...';
+      try {
+        await apiCall('/api/tunnel/stop', 'POST');
+      } catch (e) {
+        alert('Failed to stop tunnel: ' + e.message);
+      } finally {
+        stopTunnelBtn.disabled = false;
+        stopTunnelBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="4" width="12" height="16" rx="2"></rect></svg> Stop Tunnel';
+      }
+    }
+    
+    startTunnelBtn.addEventListener('click', startTunnel);
+    stopTunnelBtn.addEventListener('click', stopTunnel);
+    
     // Upload handling
     scriptUpload.addEventListener('change', async (e) => {
       const files = Array.from(e.target.files);
@@ -711,9 +906,8 @@
     });
     
     // Drag and drop
-    const tableWrapper = document.getElementById('scriptsTableWrapper');
     ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
-      tableWrapper.addEventListener(eventName, preventDefaults, false);
+      scriptsTableWrapper.addEventListener(eventName, preventDefaults, false);
     });
     
     function preventDefaults(e) {
@@ -722,14 +916,14 @@
     }
     
     ['dragenter', 'dragover'].forEach(eventName => {
-      tableWrapper.addEventListener(eventName, () => tableWrapper.classList.add('drag-over'), false);
+      scriptsTableWrapper.addEventListener(eventName, () => scriptsTableWrapper.classList.add('drag-over'), false);
     });
     
     ['dragleave', 'drop'].forEach(eventName => {
-      tableWrapper.addEventListener(eventName, () => tableWrapper.classList.remove('drag-over'), false);
+      scriptsTableWrapper.addEventListener(eventName, () => scriptsTableWrapper.classList.remove('drag-over'), false);
     });
     
-    tableWrapper.addEventListener('drop', (e) => {
+    scriptsTableWrapper.addEventListener('drop', (e) => {
       const files = Array.from(e.dataTransfer.files).filter(f => 
         ['.js', '.ts', '.py', '.sh'].some(ext => f.name.endsWith(ext))
       );
@@ -737,9 +931,6 @@
     });
     
     async function uploadScript(file) {
-      const formData = new FormData();
-      formData.append('file', file);
-      
       try {
         const res = await fetch('/api/scripts/upload', {
           method: 'POST',
@@ -747,9 +938,7 @@
           body: file
         });
         const result = await res.json();
-        if (result.success) {
-          console.log('Script uploaded:', result.name);
-        } else {
+        if (!result.success) {
           alert('Upload failed: ' + result.error);
         }
       } catch (e) {
@@ -788,8 +977,7 @@
     
     // Periodic uptime update
     setInterval(() => {
-      const serverStart = scripts.size > 0 ? Date.now() : Date.now(); // fallback
-      uptimeEl.textContent = formatUptime(Date.now() - serverStart);
+      uptimeEl.textContent = formatUptime(Date.now() - (scripts.size > 0 ? Date.now() : Date.now()));
     }, 1000);
   </script>
   <style>

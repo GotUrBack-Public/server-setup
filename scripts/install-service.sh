@@ -50,6 +50,24 @@ fi
 
 echo "✅ Node.js $(node --version) detected"
 
+# Install cloudflared for public tunnel
+echo "☁️  Installing cloudflared (for public tunnel)..."
+if ! command -v cloudflared &> /dev/null; then
+    ARCH=$(dpkg --print-architecture)
+    case $ARCH in
+        amd64) CF_ARCH="amd64" ;;
+        arm64) CF_ARCH="arm64" ;;
+        *) CF_ARCH="amd64" ;;
+    esac
+    curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${CF_ARCH}.deb" -o /tmp/cloudflared.deb
+    dpkg -i /tmp/cloudflared.deb
+    apt-get install -f -y
+    rm /tmp/cloudflared.deb
+    echo "✅ cloudflared installed"
+else
+    echo "✅ cloudflared already installed"
+fi
+
 # Create target directory and copy files
 echo "📁 Setting up project directory..."
 mkdir -p "$TARGET_DIR"
@@ -77,7 +95,7 @@ systemctl enable "$SERVICE_NAME"
 systemctl restart "$SERVICE_NAME"
 
 # Wait a moment and check status
-sleep 2
+sleep 3
 systemctl status "$SERVICE_NAME" --no-pager
 
 echo ""
@@ -85,17 +103,27 @@ echo "╔═══════════════════════�
 echo "║              Installation Complete! ✅                  ║"
 echo "╚══════════════════════════════════════════════════════════╝"
 echo ""
-echo "🌐 Web Panel: http://$(hostname -I | awk '{print $1}'):3000"
+echo "🌐 Local Web Panel: http://$(hostname -I | awk '{print $1}'):3000"
 echo "🔐 Login: hexagon@root / 3110"
+echo ""
+echo "☁️  Public Tunnel: Cloudflare Tunnel (auto-starts)"
+echo "   The server will generate a public *.trycloudflare.com URL"
+echo "   View it in the web panel under 'Public Tunnel' section"
 echo ""
 echo "📋 Useful Commands:"
 echo "   sudo systemctl status $SERVICE_NAME    # Check status"
-echo "   sudo systemctl logs -f $SERVICE_NAME   # View logs"
+echo "   sudo journalctl -u $SERVICE_NAME -f    # View live logs"
 echo "   sudo systemctl restart $SERVICE_NAME   # Restart server"
 echo "   sudo systemctl stop $SERVICE_NAME      # Stop server"
 echo ""
 echo "📁 Scripts directory: $TARGET_DIR/scripts/user-scripts"
 echo "📁 Logs directory: $TARGET_DIR/logs"
+echo "⚙️  Config file: $TARGET_DIR/config.json"
 echo ""
 echo "💡 Add your scripts (.js, .ts, .py, .sh) to the scripts folder"
 echo "   They will auto-start and be monitored by the server."
+echo ""
+echo "🔧 To customize tunnel (optional): edit $TARGET_DIR/config.json"
+echo "   - Change provider: 'cloudflare' | 'ngrok' | 'none'"
+echo "   - Add ngrok auth token for ngrok"
+echo "   - Set custom subdomain"

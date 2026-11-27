@@ -8,6 +8,7 @@ const { v4: uuidv4 } = require('uuid');
 const cron = require('node-cron');
 const publicIp = require('public-ip');
 const si = require('systeminformation');
+const { spawn } = require('child_process');
 
 const app = express();
 const server = http.createServer(app);
@@ -27,7 +28,7 @@ const CONFIG_FILE = path.join(__dirname, '..', 'config.json');
 const defaultConfig = {
   auth: {
     username: 'hexagon@root',
-    passwordHash: '$2a$10$X7H8K9L2M3N4O5P6Q7R8S9T0U1V2W3X4Y5Z6A7B8C9D0E1F2G3H4I5J' // 3110 hashed
+    passwordHash: '$2a$10$X7H8K9L2M3N4O5P6Q7R8S9T0U1V2W3X4Y5Z6A7B8C9D0E1F2G3H4I5J'
   },
   server: {
     port: PORT,
@@ -39,6 +40,13 @@ const defaultConfig = {
     restartOnFailure: true,
     maxRestarts: 5,
     restartDelay: 5000
+  },
+  tunnel: {
+    enabled: true,
+    provider: 'cloudflare', // 'cloudflare' | 'ngrok' | 'none'
+    ngrokAuthToken: '',
+    cloudflareToken: '',
+    subdomain: ''
   }
 };
 
@@ -72,6 +80,13 @@ const state = {
     online: true,
     lastCheck: Date.now(),
     reconnectAttempts: 0
+  },
+  tunnel: {
+    enabled: config.tunnel.enabled,
+    provider: config.tunnel.provider,
+    url: null,
+    status: 'stopped',
+    process: null
   }
 };
 
@@ -161,7 +176,7 @@ class ScriptManager {
         LOGS_DIR: LOGS_DIR
       };
       
-      const child = require('child_process').spawn(command, args, { 
+      const child = spawn(command, args, { 
         env,
         cwd: SCRIPTS_DIR,
         stdio: ['ignore', 'pipe', 'pipe']
@@ -259,7 +274,8 @@ class ScriptManager {
       type: 'state_update',
       server: state.server,
       scripts: this.getAllScripts(),
-      network: state.network
+      network: state.network,
+      tunnel: state.tunnel
     });
     
     state.clients.forEach(client => {
@@ -271,6 +287,298 @@ class ScriptManager {
 }
 
 const scriptManager = new ScriptManager();
+
+// Tunnel Management
+class TunnelManager {
+  constructor() {
+    this.process = null;
+    this.currentUrl = null;
+  }
+
+  async start() {
+    if (!config.tunnel.enabled || config.tunnel.provider === 'none') {
+      state.tunnel.status = 'disabled';
+      return;
+    }
+
+    state.tunnel.status = 'starting';
+    scriptManager.broadcastUpdate();
+
+    try {
+      if (config.tunnel.provider === 'cloudflare') {
+        await this.startCloudflareTunnel();
+      } else if (config.tunnel.provider === 'ngrok') {
+        await this.startNgrokTunnel();
+      }
+    } catch (err) {
+      console.error('Tunnel start error (continuing without tunnel):', err.message);
+      state.tunnel.status = 'error';
+      state.tunnel.url = null;
+      scriptManager.broadcastUpdate();
+      // Don't throw - let server continue without tunnel
+    }
+  }
+
+  async startCloudflareTunnel() {
+    // Check if cloudflared is installed
+    const cloudflaredPath = await this.findCloudflared();
+    if (!cloudflaredPath) {
+      console.log('Installing cloudflared...');
+      await this.installCloudflared();
+    }
+
+    const args = ['tunnel', '--url', `http://localhost:${PORT}`, '--no-autoupdate'];
+    
+    if (config.tunnel.subdomain) {
+      args.push('--hostname', config.tunnel.subdomain);
+    }
+
+    if (config.tunnel.cloudflareToken) {
+      args.unshift('tunnel', '--token', config.tunnel.cloudflareToken);
+    } else {
+      // Quick tunnel (no account needed)
+      args.unshift('tunnel');
+    }
+
+    this.process = spawn(cloudflaredPath || 'cloudflared', args, {
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+
+    state.tunnel.process = this.process;
+
+    this.process.stdout.on('data', (data) => {
+      const output = data.toString();
+      // Extract tunnel URL from output
+      const urlMatch = output.match(/https:\/\/[a-zA-Z0-9\-]+\.trycloudflare\.com/);
+      if (urlMatch && urlMatch[0] !== this.currentUrl) {
+        this.currentUrl = urlMatch[0];
+        state.tunnel.url = this.currentUrl;
+        state.tunnel.status = 'connected';
+        console.log(`\n🌐 Public URL: ${this.currentUrl}\n`);
+        scriptManager.broadcastUpdate();
+      }
+    });
+
+    this.process.stderr.on('data', (data) => {
+      const output = data.toString();
+      const urlMatch = output.match(/https:\/\/[a-zA-Z0-9\-]+\.trycloudflare\.com/);
+      if (urlMatch && urlMatch[0] !== this.currentUrl) {
+        this.currentUrl = urlMatch[0];
+        state.tunnel.url = this.currentUrl;
+        state.tunnel.status = 'connected';
+        console.log(`\n🌐 Public URL: ${this.currentUrl}\n`);
+        scriptManager.broadcastUpdate();
+      }
+    });
+
+    this.process.on('close', (code) => {
+      console.log(`Cloudflare tunnel stopped (code: ${code})`);
+      state.tunnel.status = 'stopped';
+      state.tunnel.url = null;
+      this.currentUrl = null;
+      this.process = null;
+      
+      // Auto-restart tunnel if enabled
+      if (config.tunnel.enabled && config.tunnel.provider === 'cloudflare') {
+        setTimeout(() => this.start(), 10000);
+      }
+      scriptManager.broadcastUpdate();
+    });
+
+    this.process.on('error', (err) => {
+      console.error('Tunnel process error:', err);
+      state.tunnel.status = 'error';
+      scriptManager.broadcastUpdate();
+    });
+  }
+
+  async startNgrokTunnel() {
+    if (!config.tunnel.ngrokAuthToken) {
+      throw new Error('Ngrok auth token required. Get one at https://dashboard.ngrok.com/get-started/your-authtoken');
+    }
+
+    const ngrokPath = await this.findNgrok();
+    if (!ngrokPath) {
+      console.log('Installing ngrok...');
+      await this.installNgrok();
+    }
+
+    // Configure ngrok with auth token
+    const configResult = spawn(ngrokPath || 'ngrok', ['config', 'add-authtoken', config.tunnel.ngrokAuthToken], {
+      stdio: 'inherit'
+    });
+    await new Promise((resolve, reject) => {
+      configResult.on('close', resolve);
+      configResult.on('error', reject);
+    });
+
+    const args = ['http', PORT.toString(), '--log', 'stdout'];
+    if (config.tunnel.subdomain) {
+      args.push('--domain', config.tunnel.subdomain);
+    }
+
+    this.process = spawn(ngrokPath || 'ngrok', args, {
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+
+    state.tunnel.process = this.process;
+
+    this.process.stdout.on('data', (data) => {
+      const output = data.toString();
+      // Ngrok outputs JSON logs
+      try {
+        const lines = output.trim().split('\n');
+        for (const line of lines) {
+          const log = JSON.parse(line);
+          if (log.msg === 'started tunnel' && log.url) {
+            this.currentUrl = log.url;
+            state.tunnel.url = this.currentUrl;
+            state.tunnel.status = 'connected';
+            console.log(`\n🌐 Public URL: ${this.currentUrl}\n`);
+            scriptManager.broadcastUpdate();
+          }
+        }
+      } catch (e) {
+        // Not JSON, ignore
+      }
+    });
+
+    this.process.on('close', (code) => {
+      console.log(`Ngrok tunnel stopped (code: ${code})`);
+      state.tunnel.status = 'stopped';
+      state.tunnel.url = null;
+      this.currentUrl = null;
+      this.process = null;
+      
+      if (config.tunnel.enabled && config.tunnel.provider === 'ngrok') {
+        setTimeout(() => this.start(), 10000);
+      }
+      scriptManager.broadcastUpdate();
+    });
+  }
+
+  async findCloudflared() {
+    const paths = [
+      '/usr/local/bin/cloudflared',
+      '/usr/bin/cloudflared',
+      path.join(process.env.HOME || '', '.local', 'bin', 'cloudflared'),
+      'cloudflared'
+    ];
+    
+    for (const p of paths) {
+      try {
+        await new Promise((resolve, reject) => {
+          const proc = spawn(p, ['version'], { stdio: 'ignore' });
+          proc.on('close', (code) => code === 0 ? resolve() : reject());
+          proc.on('error', reject);
+        });
+        return p;
+      } catch {}
+    }
+    return null;
+  }
+
+  async findNgrok() {
+    const paths = [
+      '/usr/local/bin/ngrok',
+      '/usr/bin/ngrok',
+      path.join(process.env.HOME || '', '.local', 'bin', 'ngrok'),
+      'ngrok'
+    ];
+    
+    for (const p of paths) {
+      try {
+        await new Promise((resolve, reject) => {
+          const proc = spawn(p, ['version'], { stdio: 'ignore' });
+          proc.on('close', (code) => code === 0 ? resolve() : reject());
+          proc.on('error', reject);
+        });
+        return p;
+      } catch {}
+    }
+    return null;
+  }
+
+  async installCloudflared() {
+    const arch = process.arch === 'x64' ? 'amd64' : 'arm64';
+    const url = `https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${arch}.deb`;
+    const dest = '/tmp/cloudflared.deb';
+    
+    console.log('Downloading cloudflared...');
+    await this.downloadFile(url, dest);
+    
+    console.log('Installing cloudflared...');
+    const isRoot = process.getuid && process.getuid() === 0;
+    if (isRoot) {
+      await this.runCommand('dpkg', ['-i', dest]);
+      await this.runCommand('apt-get', ['install', '-f', '-y']);
+    } else {
+      await this.runCommand('sudo', ['dpkg', '-i', dest]);
+      await this.runCommand('sudo', ['apt-get', 'install', '-f', '-y']);
+    }
+  }
+
+  async installNgrok() {
+    const arch = process.arch === 'x64' ? 'amd64' : 'arm64';
+    const url = `https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-linux-${arch}.tgz`;
+    const dest = '/tmp/ngrok.tgz';
+    
+    console.log('Downloading ngrok...');
+    await this.downloadFile(url, dest);
+    
+    console.log('Installing ngrok...');
+    await this.runCommand('tar', ['-xzf', dest, '-C', '/usr/local/bin']);
+  }
+
+  downloadFile(url, dest) {
+    return new Promise((resolve, reject) => {
+      const file = fs.createWriteStream(dest);
+      const https = require('https');
+      const request = https.get(url, (response) => {
+        if (response.statusCode !== 200) {
+          file.close();
+          fs.unlink(dest, () => {});
+          reject(new Error(`HTTP ${response.statusCode}`));
+          return;
+        }
+        response.pipe(file);
+        file.on('finish', () => file.close(resolve));
+      });
+      request.on('error', (err) => {
+        file.close();
+        fs.unlink(dest, () => {});
+        reject(err);
+      });
+      request.setTimeout(60000, () => {
+        request.destroy();
+        file.close();
+        fs.unlink(dest, () => {});
+        reject(new Error('Download timeout'));
+      });
+    });
+  }
+
+  runCommand(cmd, args) {
+    return new Promise((resolve, reject) => {
+      const proc = spawn(cmd, args, { stdio: 'inherit' });
+      proc.on('close', (code) => code === 0 ? resolve() : reject(new Error(`Exit code ${code}`)));
+      proc.on('error', reject);
+    });
+  }
+
+  stop() {
+    if (this.process) {
+      this.process.kill('SIGTERM');
+      setTimeout(() => {
+        if (this.process && !this.process.killed) {
+          this.process.kill('SIGKILL');
+        }
+      }, 5000);
+    }
+  }
+}
+
+const tunnelManager = new TunnelManager();
 
 // Network monitoring
 async function checkNetwork() {
@@ -322,7 +630,6 @@ function requireAuth(req, res, next) {
 
 // WebSocket handling
 wss.on('connection', (ws, req) => {
-  // Check auth for WebSocket
   const auth = req.headers.authorization;
   if (!auth || !auth.startsWith('Basic ')) {
     ws.close(4001, 'Authentication required');
@@ -339,12 +646,12 @@ wss.on('connection', (ws, req) => {
   
   state.clients.add(ws);
   
-  // Send initial state
   ws.send(JSON.stringify({
     type: 'initial_state',
     server: state.server,
     scripts: scriptManager.getAllScripts(),
-    network: state.network
+    network: state.network,
+    tunnel: state.tunnel
   }));
   
   ws.on('close', () => {
@@ -372,8 +679,11 @@ function handleWebSocketMessage(ws, msg) {
     case 'restart_script':
       scriptManager.restartScript(msg.scriptId);
       break;
-    case 'add_script':
-      // Handle script upload
+    case 'start_tunnel':
+      tunnelManager.start();
+      break;
+    case 'stop_tunnel':
+      tunnelManager.stop();
       break;
   }
 }
@@ -397,7 +707,8 @@ app.get('/api/state', (req, res) => {
   res.json({
     server: state.server,
     scripts: scriptManager.getAllScripts(),
-    network: state.network
+    network: state.network,
+    tunnel: state.tunnel
   });
 });
 
@@ -461,8 +772,23 @@ app.get('/api/server/restart', async (req, res) => {
   res.json({ success: true, message: 'Server restarting...' });
   
   setTimeout(() => {
-    process.exit(0); // Let systemd restart
+    process.exit(0);
   }, 1000);
+});
+
+// Tunnel control endpoints
+app.post('/api/tunnel/start', (req, res) => {
+  tunnelManager.start();
+  res.json({ success: true });
+});
+
+app.post('/api/tunnel/stop', (req, res) => {
+  tunnelManager.stop();
+  res.json({ success: true });
+});
+
+app.get('/api/tunnel/status', (req, res) => {
+  res.json(state.tunnel);
 });
 
 // Serve web panel
@@ -480,6 +806,15 @@ async function startup() {
   // Load scripts
   await scriptManager.loadScripts();
   
+  // Start tunnel if enabled (non-blocking)
+  if (config.tunnel.enabled && config.tunnel.provider !== 'none') {
+    setTimeout(() => {
+      tunnelManager.start().catch(err => {
+        console.error('Tunnel failed to start (server continues without):', err.message);
+      });
+    }, 3000);
+  }
+  
   // Schedule network checks
   setInterval(checkNetwork, 30000);
   
@@ -487,9 +822,14 @@ async function startup() {
   setInterval(() => scriptManager.broadcastUpdate(), 5000);
   
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Hexagon Server running on port ${PORT}`);
-    console.log(`Web panel: http://localhost:${PORT}`);
-    console.log(`Auth: hexagon@root / 3110`);
+    console.log(`╔══════════════════════════════════════════════════════════╗`);
+    console.log(`║     Hexagon Server running on port ${PORT}                   ║`);
+    console.log(`║     Web panel: http://localhost:${PORT}                          ║`);
+    console.log(`║     Auth: hexagon@root / 3110                              ║`);
+    if (config.tunnel.enabled && config.tunnel.provider !== 'none') {
+      console.log(`║     Tunnel: ${config.tunnel.provider} (starting...)                        ║`);
+    }
+    console.log(`╚══════════════════════════════════════════════════════════╝`);
   });
 }
 
@@ -497,6 +837,8 @@ async function startup() {
 process.on('SIGTERM', async () => {
   console.log('Shutting down...');
   state.server.status = 'stopping';
+  
+  tunnelManager.stop();
   
   for (const [id] of scriptManager.processes) {
     await scriptManager.stopScript(id);

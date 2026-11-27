@@ -1,6 +1,6 @@
 # Hexagon Server
 
-A persistent, self-healing server with a web-based control panel for running and monitoring scripts 24/7 on your WSL2 Kali Linux machine.
+A persistent, self-healing server with a web-based control panel for running and monitoring scripts 24/7 on your WSL2 Kali Linux machine. **Includes automatic public tunneling via Cloudflare for internet access from anywhere.**
 
 ## Features
 
@@ -11,6 +11,7 @@ A persistent, self-healing server with a web-based control panel for running and
 - 🌍 **Network Monitoring** - Detects connection loss, auto-reconnects when online
 - 📊 **Real-time Updates** - WebSocket-powered live status dashboard
 - 📁 **Logs Directory** - Separate log storage for your scripts (not server logs)
+- ☁️ **Public Tunnel** - Automatic Cloudflare Tunnel (`*.trycloudflare.com`) for internet access
 - ⚙️ **Systemd Integration** - Runs as a system service, survives reboots
 - 📦 **Git-Deployable** - Clone, run setup, and go
 
@@ -42,6 +43,48 @@ This installs the server as a system service that:
 - Restarts on crash
 - Survives WSL2 restarts
 - Runs as your user (not root)
+- **Auto-installs Cloudflare Tunnel** for public internet access
+
+## Public Tunnel (Internet Access from Anywhere)
+
+The server automatically creates a **Cloudflare Tunnel** on startup, giving you a public HTTPS URL like `https://random-name.trycloudflare.com` that works from anywhere on the internet.
+
+### How it works:
+1. Server starts → Cloudflare Tunnel client (`cloudflared`) starts automatically
+2. Tunnel connects to Cloudflare's edge network
+3. You get a public `*.trycloudflare.com` URL
+4. Access your web panel from **any device, anywhere** - no port forwarding needed!
+
+### In the Web Panel:
+- **Header badge** shows tunnel status (Connected/Starting/Stopped)
+- **Public Tunnel card** displays the live URL with "Copy" and "Open" buttons
+- **Start/Stop buttons** to control the tunnel manually
+- Works over HTTPS automatically
+
+### Tunnel Providers:
+| Provider | Account Required | Custom Domain | Notes |
+|----------|------------------|---------------|-------|
+| **Cloudflare** (default) | No (quick tunnel) | Yes (with token) | Free, auto-installs |
+| **Ngrok** | Yes (auth token) | Yes | Requires `ngrokAuthToken` in config |
+| **None** | - | - | Disable tunnel |
+
+### Configuration (`config.json`):
+```json
+{
+  "tunnel": {
+    "enabled": true,
+    "provider": "cloudflare",
+    "ngrokAuthToken": "",
+    "cloudflareToken": "",
+    "subdomain": ""
+  }
+}
+```
+
+- `provider`: `"cloudflare"` | `"ngrok"` | `"none"`
+- `cloudflareToken`: For named tunnels with custom domains (get from Cloudflare Zero Trust dashboard)
+- `ngrokAuthToken`: Your ngrok authtoken (from dashboard.ngrok.com)
+- `subdomain`: Custom subdomain (requires token for Cloudflare, paid plan for ngrok)
 
 ## Directory Structure
 
@@ -86,6 +129,7 @@ The setup creates examples:
 |---------|-------------|
 | **Server Info** | Status, uptime, public/local IP, restart count |
 | **Network Monitor** | Connection status, last check, reconnect attempts |
+| **Public Tunnel** | Tunnel URL, status, provider, start/stop controls |
 | **Scripts Table** | Name, status (running/stopped/error), PID, uptime, restarts |
 | **Actions** | Start, Stop, Restart, View Logs, Delete per script |
 | **Upload** | Drag & drop or click to upload new scripts |
@@ -106,6 +150,13 @@ Edit `config.json` to customize:
     "restartOnFailure": true,
     "maxRestarts": 5,
     "restartDelay": 5000
+  },
+  "tunnel": {
+    "enabled": true,
+    "provider": "cloudflare",
+    "ngrokAuthToken": "",
+    "cloudflareToken": "",
+    "subdomain": ""
   }
 }
 ```
@@ -140,19 +191,22 @@ The server:
 3. Tracks reconnect attempts
 4. Automatically resumes normal operation when internet returns
 5. Scripts continue running during offline periods (if they don't require internet)
+6. **Tunnel auto-reconnects** when network comes back
 
 ## WSL2 Specific Notes
 
 - **Port Forwarding**: Access from Windows via `http://localhost:3000` or `http://<wsl-ip>:3000`
 - **Persistence**: The systemd service keeps running even if you close the WSL terminal
 - **Windows Integration**: Add to Windows startup by creating a scheduled task that runs `wsl -d kali -u <user> systemctl start hexagon-server`
+- **Public Access**: The Cloudflare Tunnel works from anywhere - phone, other computers, etc.
 
 ## Security Notes
 
 - Change default credentials in `config.json` for production use
-- The panel uses HTTP Basic Auth - use HTTPS reverse proxy (nginx/Caddy) for public exposure
+- The panel uses HTTP Basic Auth - tunnel provides HTTPS automatically
 - Scripts run as your user - they have your permissions
 - Logs directory is writable by scripts but not executable
+- Tunnel only exposes port 3000 (web panel), not other services
 
 ## Requirements
 
@@ -160,6 +214,7 @@ The server:
 - Linux (tested on Kali/Ubuntu/Debian/WSL2)
 - systemd (for production service)
 - Python 3 + psutil (for example monitor script)
+- Internet connection (for tunnel)
 
 ## License
 
